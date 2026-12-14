@@ -591,6 +591,22 @@
       </div>
     </div>
 
+    <!-- 수수료 직접 입력 (v1.1) -->
+    <div class="input-group">
+      <label class="joint-check"><input type="checkbox" id="manual-on" onchange="toggleManual()"><span><b>수수료 직접 입력</b> · 협의한 금액으로 안내서 출력</span></label>
+      <div id="manual-wrap" style="display:none;margin-top:10px">
+        <div class="input-row">
+          <input type="text" id="manual-fee" placeholder="0" oninput="fmtNum(this)">
+          <span class="input-unit">원</span>
+        </div>
+        <div style="display:flex;gap:18px;margin-top:10px;font-size:14px">
+          <label class="joint-check" style="margin:0"><input type="radio" name="manual-vat" value="incl" checked><span>부가세 포함 금액</span></label>
+          <label class="joint-check" style="margin:0"><input type="radio" name="manual-vat" value="excl"><span>부가세 별도 금액</span></label>
+        </div>
+        <div style="font-size:12.5px;color:var(--gray-400);margin-top:8px;line-height:1.6">직접 입력하면 기준표 계산·기장 할인·할인/가산·추가 검토 항목은 적용하지 않습니다. 거래금액은 넣으면 안내서에 함께 표시되고, 비워도 됩니다.</div>
+      </div>
+    </div>
+
     <!-- 비고 -->
     <div class="input-group note-area">
       <label class="input-label">비고 <span>메모 (PDF에 포함됩니다)</span></label>
@@ -639,7 +655,8 @@
 
 <footer>
   원제우세무사사무소 · 부천시 소향로 135 3층 · Tel 032-321-4521 · taxmancall@gmail.com<br>
-  ※ 위 수수료는 부가가치세 포함 금액이며 세무조사 수수료는 별도입니다. 수수료는 매년 변동됩니다.
+  ※ 위 수수료는 부가가치세 포함 금액이며 세무조사 수수료는 별도입니다. 수수료는 매년 변동됩니다.<br>
+  <span style="opacity:.6;font-size:11px">v1.1 · 2026.12.14</span>
 </footer>
 
 <script>
@@ -740,6 +757,15 @@
     toggleOwners();
   }
 
+  function fmtNum(el) {
+    const raw = el.value.replace(/[^0-9]/g, '');
+    el.value = raw === '' ? '' : Number(raw).toLocaleString('ko-KR');
+  }
+
+  function toggleManual() {
+    document.getElementById('manual-wrap').style.display = document.getElementById('manual-on').checked ? '' : 'none';
+  }
+
   function clampAdj(el) {
     if (el.value < 0) el.value = 0;
   }
@@ -780,6 +806,7 @@
   function calculate() {
     const consult = selectedMode === '상담';
     const amount = consult ? 0 : getRawAmount();
+    if (document.getElementById('manual-on').checked) { calculateManual(consult, amount); return; }
     if (!consult && (!amount || amount <= 0)) {
       alert('금액을 입력해 주세요.');
       return;
@@ -828,7 +855,7 @@
     document.getElementById('res-final-amount').innerHTML = `${final.toLocaleString('ko-KR')}<span>원</span>`;
 
     const rows = [];
-    rows.push(consult ? ['상담 시간', timeLabel] : ['거래금액', formatKorean(amount)]);
+    rows.push(consult ? ['상담 시간', timeLabel, 'head'] : ['거래금액', formatKorean(amount), 'head']);
     rows.push(['기준 ' + feeWord, base.toLocaleString('ko-KR') + ' 원']);
     if (joint) rows.push(['공동명의 가산 (' + owners + '명 · ' + jointRate + '%)', '+' + jointAmt.toLocaleString('ko-KR') + ' 원', 'surcharge']);
     extras.forEach(e => rows.push([e[0], '+' + e[1].toLocaleString('ko-KR') + ' 원', 'surcharge']));
@@ -842,7 +869,38 @@
 
     lastResult.rows = rows;
     lastResult.feeWord = feeWord;
+    showResult(rows);
+  }
 
+  // 수수료 직접 입력 (v1.1)
+  function calculateManual(consult, amount) {
+    const input = parseInt(document.getElementById('manual-fee').value.replace(/,/g, '') || '0');
+    if (!input || input <= 0) { alert('수수료 금액을 입력해 주세요.'); return; }
+    const vatIncl = document.querySelector('input[name="manual-vat"]:checked').value === 'incl';
+    const final = vatIncl ? input : Math.round(input * 1.1);
+    const supply = vatIncl ? Math.round(input / 1.1) : input;
+    const vat = final - supply;
+    const note = document.getElementById('note').value.trim();
+    const steps = consult ? Number(document.getElementById('consult-time').value) : 0;
+    const minutes = 60 + steps * 30;
+    const timeLabel = Math.floor(minutes / 60) + '시간' + (minutes % 60 ? ' 30분' : '');
+    const feeWord = consult ? '상담료' : '수수료';
+
+    const rows = [];
+    if (consult) rows.push(['상담 시간', timeLabel, 'head']);
+    else if (amount > 0) rows.push(['거래금액', formatKorean(amount), 'head']);
+    rows.push(['공급가액', supply.toLocaleString('ko-KR') + ' 원']);
+    rows.push(['부가가치세 (10%)', vat.toLocaleString('ko-KR') + ' 원']);
+    rows.push(['최종 ' + feeWord + ' (부가세 포함)', final.toLocaleString('ko-KR') + ' 원', 'total']);
+    if (note) rows.push(['비고', note]);
+
+    lastResult = { type: selectedType, consult, timeLabel, amount, final, note, manual: true, rows, feeWord };
+    document.getElementById('res-type-label').textContent = `${selectedType}세 ${consult ? '상담료' : '신고대리 수수료'} (부가세 포함)`;
+    document.getElementById('res-final-amount').innerHTML = `${final.toLocaleString('ko-KR')}<span>원</span>`;
+    showResult(rows);
+  }
+
+  function showResult(rows) {
     const table = document.getElementById('breakdown-table');
     table.innerHTML = rows.map(r => {
       const cls = r[2] ? ` class="${r[2]}"` : '';
@@ -872,9 +930,10 @@
     const amountLabel = r.consult ? '상담 시간' : { '상속': '상속재산 가액', '증여': '증여재산 가액', '양도': '양도 거래금액' }[r.type];
     const amountText = r.consult ? r.timeLabel : r.amount.toLocaleString('ko-KR') + '원';
     const amountSub = r.consult ? '' : formatKorean(r.amount);
+    const showAmount = r.consult || r.amount > 0;
 
     // 첫 행(거래금액/상담 시간)과 비고는 별도 영역에 표시
-    const body = r.rows.slice(1).filter(x => x[0] !== '비고' && x[2] !== 'total');
+    const body = r.rows.filter(x => x[2] !== 'head' && x[0] !== '비고' && x[2] !== 'total');
     const total = r.rows.find(x => x[2] === 'total');
     const bodyHtml = body.map((x, i) => {
       const color = x[2] === 'discount' ? '#c0392b' : '#0d1f3c';
@@ -896,10 +955,10 @@
           <div style="font-family:'Noto Serif KR',serif;font-size:19px;font-weight:700;color:#0d1f3c">${title}</div>
           <div style="font-size:12px;color:#646e82;margin-top:4px">부가가치세 포함</div>
         </div>
-        <div style="background:#0d1f3c;border-radius:8px;padding:18px 24px;margin-top:20px">
+        ${showAmount ? `<div style="background:#0d1f3c;border-radius:8px;padding:18px 24px;margin-top:20px">
           <div style="font-size:12px;color:#e8b84b">${amountLabel}</div>
           <div style="font-size:24px;font-weight:600;color:#fff;margin-top:4px">${amountText}${amountSub ? `<span style="font-size:13px;font-weight:400;color:#c8ccd4;margin-left:10px">${amountSub}</span>` : ''}</div>
-        </div>
+        </div>` : ''}
         <table style="width:100%;border-collapse:collapse;margin-top:24px;font-size:14px">
           <tr style="background:#0d1f3c;color:#fff"><th style="padding:10px 20px;text-align:left;font-weight:600">항목</th><th style="padding:10px 20px;text-align:right;font-weight:600">금액</th></tr>
           ${bodyHtml}
